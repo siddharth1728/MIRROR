@@ -1,0 +1,10 @@
+backend/
+tests/
+requirements.txt
+requirements-dev.txt
+render.yaml
+Procfile
+*.py
+*.db
+*.db-journal
+*.sqlite3
