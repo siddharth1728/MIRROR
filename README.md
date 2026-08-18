@@ -1,336 +1,582 @@
-# MIRROR — Interactive Digital Twin for Software Systems
+# MIRROR
 
-> A deterministic architecture simulator and distributed systems digital twin. MIRROR models traffic dynamics, cascading service degradation, bottleneck formation, and chaos recovery across customizable software topologies in real time.
+### Interactive Digital Twin for Software Systems
 
----
+> **Simulate. Stress. Break. Understand.**
+>
+> MIRROR is a backend-first simulator that models how software systems behave when traffic rises, capacity changes, dependencies fail, and recovery begins — then makes those changes visible in real time.
 
-## 1. What MIRROR Is
-
-**MIRROR** is a digital twin for distributed software architectures. It simulates how microservices, queues, databases, and APIs behave under variable load, resource constraints, and fault injection. Rather than requiring expensive distributed infrastructure or artificial mock delays, MIRROR provides an observable, deterministic simulation sandbox.
-
----
-
-## 2. Why It Exists
-
-Modern backend systems fail in complex, cascading ways: a slow database saturates thread pools, fills upstream queues, causes HTTP 504 timeouts at the API gateway, and triggers thundering herds. 
-
-MIRROR exists to:
-- **Visualize Failure Propagation**: Safely observe how downstream outages cascade upstream through dependency graphs.
-- **Demystify Bottlenecks**: Quantitatively identify which node saturates first when traffic spikes.
-- **Deterministic Chaos Engineering**: Test failure modes (`service_down`, `high_latency`, `reduced_capacity`) with mathematically repeatable outcomes.
-- **Accelerate Engineering Insights**: Allow engineers and interviewers to understand distributed failure patterns in under 30 seconds.
+[![Backend](https://img.shields.io/badge/Backend-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](./backend)
+[![Frontend](https://img.shields.io/badge/Frontend-React%20%2B%20Vite-61DAFB?style=flat-square&logo=react&logoColor=111827)](./frontend)
+[![Database](https://img.shields.io/badge/Database-SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)](./backend/database.py)
+[![Realtime](https://img.shields.io/badge/Realtime-WebSocket-111827?style=flat-square)](./backend)
+[![Tests](https://img.shields.io/badge/Tests-25%20passing-2ea44f?style=flat-square)](./tests)
 
 ---
 
-## 3. Backend Architecture Diagram
+## What is MIRROR?
 
-```mermaid
-flowchart TD
-    Client["Client / Frontend UI\n(React + Vite)"]
+Most backend systems are easy to understand when everything is healthy.
 
-    subgraph "FastAPI Backend Service (:8000)"
-        Router["FastAPI Router / REST API\n(HTTP & WS Endpoints)"]
-        Validation["Pydantic Layer\n(Input Validation & Schemas)"]
-        
-        subgraph "Simulation Engine"
-            SimCore["Simulator Core (simulator.py)\n- Traffic Load Modeling\n- Latency & Queue Calculus\n- Graph Dependency Traversal"]
-            ChaosEngine["Chaos & Recovery Controller\n- Fault Injection\n- Cascading Impact Propagation\n- State Restoration"]
-        end
+The interesting part starts when **one component changes**.
 
-        subgraph "Observability & Event Bus"
-            EventLogger["Event Bus (events.py)\n- Event Recording\n- Structured Logging"]
-            WSStreamer["WebSocket Telemetry Streamer\n(/ws/simulation)"]
-        end
+A database slows down.
 
-        subgraph "Persistence Layer (SQLAlchemy ORM)"
-            DBContext["SessionLocal / Dependency Injection"]
-            SQLite[("SQLite Database\n(mirror.db / in-memory for tests)")]
-        end
-    end
+A queue fills.
 
-    Client -->|"REST (POST /simulate, /failure, /recover)"| Router
-    Client <-->|"Live Telemetry Stream"| WSStreamer
-    Router --> Validation
-    Validation --> SimCore
-    Validation --> ChaosEngine
-    SimCore --> EventLogger
-    ChaosEngine --> EventLogger
-    SimCore --> DBContext
-    ChaosEngine --> DBContext
-    EventLogger --> DBContext
-    DBContext --> SQLite
-    DBContext --> WSStreamer
+A service reaches capacity.
+
+Latency climbs.
+
+Requests time out.
+
+An upstream service starts degrading even though it was never the original problem.
+
+**MIRROR makes that chain observable.**
+
+Instead of requiring a real distributed production environment, MIRROR creates a **deterministic simulation of one**. You can change traffic, latency, capacity, and faults inside a software topology and observe the resulting system state through:
+
+- service health
+- utilization
+- queue depth
+- latency
+- error rate
+- request traces
+- event streams
+- dependency propagation
+- recovery
+
+The goal is not to replace Kubernetes, AWS, or a production observability platform.
+
+The goal is to make **backend system behavior understandable and testable**.
+
+---
+
+## The core idea
+
+```text
+                         USER REQUESTS
+                              │
+                              ▼
+                       ┌──────────────┐
+                       │ API GATEWAY  │
+                       └──────┬───────┘
+                              │
+                    ┌─────────┴─────────┐
+                    ▼                   ▼
+              ┌──────────┐       ┌────────────┐
+              │   AUTH   │       │   ORDERS   │
+              └──────────┘       └──────┬─────┘
+                                        │
+                                        ▼
+                                 ┌────────────┐
+                                 │  DATABASE  │
+                                 └────────────┘
+
+        traffic ↑ → load ↑ → queue ↑ → latency ↑ → errors ↑
 ```
 
----
-
-## 4. Main Backend Components & Responsibilities
-
-| Component | File | Responsibilities |
-| :--- | :--- | :--- |
-| **API Router & Lifespan** | `backend/main.py` | Exposes REST and WebSocket endpoints, handles CORS, configures typed exception handlers, manages application startup/shutdown. |
-| **Simulation Engine** | `backend/simulator.py` | Computes service utilization, latency curves, queue depths, error rates, bottleneck detection, distributed request tracing, and chaos propagation. |
-| **Domain & Validation Models** | `backend/models.py` | Defines decoupled Pydantic schemas for requests, responses, presets, events, and topology constraints. |
-| **Persistence Models** | `backend/db_models.py` | SQLAlchemy ORM entity definitions for `systems`, `services`, `dependencies`, `events`, and `simulation_runs`. |
-| **Database Session Manager** | `backend/database.py` | Initializes the SQLAlchemy engine, `SessionLocal` factory, declarative `Base`, and the `get_db()` dependency. |
-| **Event Ledger** | `backend/events.py` | Records structured lifecycle and incident events with millisecond timestamps into the database. |
-| **Structured Logger** | `backend/logger.py` | Centralized Python logging configuration with uniform formatting across all modules. |
+MIRROR turns that chain into an interactive experiment.
 
 ---
 
-## 5. API Endpoint Summary
+# 30-second recruiter demo
 
-### Core & Systems
-- `GET /` — API welcome message.
-- `GET /health` — Service health verification (`{"status": "ok"}`).
-- `GET /systems` — Returns all predefined system architecture presets (`Basic Web App`, `E-Commerce`, `Microservices`).
-- `GET /systems/{id}` — Returns a specific system topology by ID (`404` if not found).
-- `GET /systems/{id}/status` — Returns calculated live health, queue size, average latency, and service breakdowns.
+The project is designed to be understandable from the UI without opening the code.
 
-### Simulation & Tracing
-- `POST /simulate` — Executes traffic simulation across target topology; returns per-service metrics and bottleneck service.
-- `POST /simulate/request` — Simulates a single distributed request flow through each dependency hop.
-- `GET /simulations` — Lists historical simulation runs (newest first).
-- `GET /simulations/{id}` — Retrieves detailed metrics for a specific simulation run.
+### 1. Start healthy
+Run a normal simulation and observe stable metrics.
 
-### Chaos Engineering & Observability
-- `POST /simulate/failure` — Injects controlled faults (`service_down`, `high_latency`, `reduced_capacity`) and propagates cascading impacts.
-- `POST /simulate/recover` — Restores a target service (or all services) back to healthy baseline specifications.
-- `GET /events` — Retrieves chronologically sorted event log with severity filtering.
-- `WS /ws/simulation` — WebSocket stream pushing live state snapshots every second.
+### 2. Push the system
+Increase traffic or reduce service capacity.
 
----
+### 3. Break a dependency
+Inject a database failure.
 
-## 6. Simulation Flow
+### 4. Watch the cascade
+Observe database failure propagate to Orders and then the API layer.
 
-When a traffic simulation is executed via `POST /simulate`:
+### 5. Inspect the evidence
+Open metrics, request traces, event history, and incident analysis.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Client
-    participant API as FastAPI Router
-    participant Sim as Simulator Engine
-    participant DB as SQLite DB
-    participant WS as WebSocket Clients
+### 6. Recover
+Restore the dependency and watch the system return toward a healthy state.
 
-    Client->>API: POST /simulate { traffic: 450, system_id: "system-1" }
-    API->>Sim: simulate_system(db, system, traffic=450)
-    
-    loop For each Service in Topology
-        Sim->>Sim: Compute Utilization = Traffic / Capacity
-        Sim->>Sim: Compute Queue Depth = max(0, Traffic - Capacity)
-        Sim->>Sim: Compute Latency = Base Latency * (Traffic / Capacity)
-        Sim->>Sim: Compute Error Rate = Queue / Traffic
-    end
+### One-click Demo Mode
 
-    Sim->>Sim: Isolate Primary Bottleneck & Overall Health
-    Sim->>DB: Record Lifecycle Events & SimulationRun
-    Sim-->>API: SystemSimulationResponse
-    API-->>Client: 200 OK (Metrics, Bottlenecks, Latencies)
-    Sim--)WS: Broadcast Snapshot to Active Observers
+```text
+NOMINAL
+   ↓
+TRAFFIC SURGE
+   ↓
+DATABASE SATURATION
+   ↓
+QUEUE BACKLOG
+   ↓
+CASCADING OUTAGE
+   ↓
+RECOVERY
 ```
 
+The same backend simulation engine powers both interactive controls and the automated demo.
+
 ---
 
-## 7. Failure Propagation Flow
+# Why MIRROR is valuable
 
-When chaos injection occurs via `POST /simulate/failure`:
+MIRROR is built around one question:
+
+> **What happens to the rest of a software system when one part of it changes?**
+
+That turns common backend concepts into observable behavior.
+
+| Concept | What MIRROR shows |
+|---|---|
+| Capacity | When a service approaches saturation |
+| Queues | How backlog grows under overload |
+| Latency | How response time changes under pressure |
+| Dependencies | How one component affects another |
+| Fault injection | What happens when a service breaks |
+| Request tracing | Where a request spends its time |
+| WebSockets | Live state without polling |
+| Persistence | Historical simulations and events |
+| Recovery | How the system returns toward baseline |
+
+---
+
+# Architecture
 
 ```mermaid
 flowchart LR
-    Fault["Inject Fault on Database\n(service_down)"] 
-    --> DirectImpact["Database Marked DOWN\nLatency: 0ms | Errors: 100%"]
-    --> GraphTraverse["Reverse Graph Traversal\nFind all Upstream Nodes"]
-    --> CascadingDegrade["Orders Service & API Gateway\nMarked DEGRADED\n(Unreachable Downstream Dependency)"]
-    --> EventGen["Generate Critical Alerts in Event Stream"]
-    --> IncidentAnalysis["Incident Status: CRITICAL OUTAGE\nCausal Chain: Traffic -> DB -> Orders -> API"]
+    UI["React + Vite\nInteractive Lab"]
+    API["FastAPI\nREST + WebSocket"]
+    MODEL["Pydantic\nAPI Contracts"]
+    SIM["Simulation Engine\nTraffic • Queue • Latency • Errors"]
+    CHAOS["Failure & Recovery\nPropagation Controller"]
+    EVENTS["Event Ledger\nEvents + Logging"]
+    DB["SQLAlchemy ORM\nSQLite"]
+
+    UI <-->|HTTP + WebSocket| API
+    API --> MODEL
+    MODEL --> SIM
+    MODEL --> CHAOS
+    SIM --> EVENTS
+    CHAOS --> EVENTS
+    SIM --> DB
+    CHAOS --> DB
+    EVENTS --> DB
+```
+
+### Backend-first by design
+
+The frontend does **not** maintain a second copy of the simulation logic.
+
+The backend owns:
+
+- system state
+- simulation rules
+- failure propagation
+- metrics
+- events
+- persistence
+
+The frontend primarily does:
+
+```text
+control → call backend → receive state → visualize
+```
+
+That separation is intentional.
+
+---
+
+# Backend internals
+
+```text
+backend/
+├── main.py           # FastAPI application + routes
+├── models.py         # Pydantic schemas and validation
+├── db_models.py      # SQLAlchemy ORM models
+├── database.py       # Engine, sessions, DB dependency
+├── simulator.py      # Simulation + request-flow logic
+├── events.py         # Persistent system events
+└── logger.py         # Structured application logging
+```
+
+### Core execution flow
+
+```text
+REST / WebSocket request
+        ↓
+Pydantic validation
+        ↓
+Current system state
+        ↓
+Simulation engine
+        ↓
+Dependency propagation
+        ↓
+Metrics + events + traces
+        ↓
+SQLite persistence
+        ↓
+Frontend telemetry
 ```
 
 ---
 
-## 8. Database Design
+# What is actually being simulated?
 
-MIRROR uses a relational schema with foreign keys and cascade deletions:
+MIRROR uses a deterministic model so the same inputs produce explainable results.
 
-```mermaid
-erDiagram
-    SYSTEMS ||--o{ SERVICES : "contains"
-    SYSTEMS ||--o{ DEPENDENCIES : "defines"
-    
-    SYSTEMS {
-        string id PK
-        string name
+At a high level:
+
+```text
+traffic / capacity
+       ↓
+   utilization
+       ↓
+ queue pressure
+       ↓
+    latency
+       ↓
+ timeout / error probability
+       ↓
+ dependency impact
+       ↓
+ overall system health
+```
+
+The UI is therefore not displaying arbitrary numbers. It is visualizing the state produced by the backend model.
+
+---
+
+# Failure propagation
+
+Example: the database goes down.
+
+```text
+DATABASE DOWN
+      │
+      ▼
+ORDERS cannot complete dependency calls
+      │
+      ▼
+ORDER latency increases / requests fail
+      │
+      ▼
+API becomes degraded
+      │
+      ▼
+SYSTEM HEALTH ↓
+```
+
+MIRROR records this chain as backend events and surfaces the causal path in the incident view.
+
+---
+
+# Real-time telemetry
+
+WebSocket endpoint:
+
+```text
+/ws/simulation
+```
+
+The backend streams live state such as:
+
+```json
+{
+  "system_health": "healthy",
+  "total_latency": 60.0,
+  "bottleneck_service": "Database",
+  "traffic": 100.0,
+  "service_states": [
+    {
+      "id": "database",
+      "name": "Database",
+      "health": "healthy",
+      "utilization": 0.42,
+      "queue_size": 0,
+      "error_rate": 0.0
     }
+  ]
+}
+```
 
-    SERVICES {
-        int pk PK
-        string id_str
-        string system_id FK
-        string name
-        float capacity
-        float latency
-        string health
-    }
+> **The backend calculates the state. The frontend renders the state.**
 
-    DEPENDENCIES {
-        int pk PK
-        string system_id FK
-        string source
-        string target
-    }
+---
 
-    EVENTS {
-        string id PK
-        string type
-        string message
-        float timestamp
-        string service
-    }
+# API surface
 
-    SIMULATION_RUNS {
-        string id PK
-        string system_id
-        float started_at
-        float completed_at
-        float traffic
-        string system_health
-        float average_latency
-        float error_rate
-        string status
-    }
+### Systems
+
+```text
+GET  /health
+GET  /systems
+GET  /systems/{id}
+GET  /systems/{id}/status
+```
+
+### Simulation
+
+```text
+POST /simulate
+POST /simulate/request
+GET  /simulations
+GET  /simulations/{id}
+```
+
+### Chaos & recovery
+
+```text
+POST /simulate/failure
+POST /simulate/recover
+```
+
+### Observability
+
+```text
+GET  /events
+WS   /ws/simulation
+```
+
+Interactive Swagger/OpenAPI documentation is available at:
+
+```text
+/docs
 ```
 
 ---
 
-## 9. WebSocket Architecture
+# Persistence
 
-- **Endpoint**: `/ws/simulation`
-- **Protocol**: Raw JSON over WebSocket.
-- **Heartbeat & Cadence**: Broadcasts every 1.0 second.
-- **Session Hygiene**: Each tick allocates and disposes of a dedicated `SessionLocal` database session, preventing connection pooling leaks and ensuring concurrent read consistency.
-- **Payload Structure**:
-  ```json
-  {
-    "timestamp": 1723901234.56,
-    "system_id": "system-1",
-    "system_name": "E-Commerce",
-    "system_health": "healthy",
-    "total_latency": 60.0,
-    "bottleneck_service": "Database",
-    "traffic": 100.0,
-    "service_states": [
-      {
-        "id": "api",
-        "name": "API Gateway",
-        "health": "healthy",
-        "capacity": 1000.0,
-        "latency": 15.0,
-        "utilization": 0.1,
-        "queue_size": 0.0,
-        "error_rate": 0.0
-      }
-    ],
-    "recent_events": [...]
-  }
-  ```
+MIRROR uses SQLAlchemy with SQLite for a simple local setup.
+
+Persisted data includes:
+
+- systems
+- services
+- dependencies
+- simulation runs
+- events
+
+Tests use isolated in-memory SQLite so the suite remains fast and repeatable.
+
+SQLite is intentional for this project's current scope. SQLAlchemy keeps the persistence layer replaceable if a future version needs PostgreSQL or multi-instance deployment.
 
 ---
 
-## 10. Testing Strategy
+# Reliability & validation
 
-The backend includes a **25-test comprehensive test suite** executed with `pytest` using an isolated in-memory SQLite database (`sqlite:///:memory:` with `StaticPool`).
+The backend validates cases such as:
 
-### Test Suite Coverage:
-- **Health & Metadata**: Endpoint connectivity and Swagger/OpenAPI spec validation.
-- **Presets & Architectures**: Preset loading, retrieval, and 404 handling.
-- **Simulation Calculations**: Nominal traffic, service overload thresholds, queue growth, latency inflation, and bottleneck identification.
-- **Distributed Request Traces**: Successful trace propagation and broken-dependency short-circuiting.
-- **Chaos & Recovery**: Direct fault injection, cascading upstream degradation, and full recovery to healthy baseline.
-- **Validation**: Strict boundary checks for negative traffic, invalid failure enums, duplicate service IDs, and orphaned dependencies.
-- **Concurrency & WebSockets**: WebSocket client streaming and event serialization.
-- **Cross-Origin Security**: CORS header verification.
+- negative traffic
+- invalid failure types
+- duplicate service IDs
+- invalid service references
+- invalid dependency edges
+- missing systems or services
 
-Run tests via:
+The API also provides consistent error responses and structured logs for simulations, failures, recovery, validation errors, and unexpected exceptions.
+
+---
+
+# Testing
+
+MIRROR currently has **25 automated backend tests**.
+
+Coverage includes:
+
+- health and metadata endpoints
+- system/preset retrieval
+- normal and overloaded simulations
+- request success/failure flows
+- fault injection
+- recovery
+- event generation
+- WebSocket streaming
+- simulation history
+- system status
+- validation failures
+- structured logging
+- CORS behavior
+- OpenAPI/Swagger availability
+
+Run the suite:
+
 ```bash
-.\venv\Scripts\python.exe -m pytest -v
+python -m pytest -v
+```
+
+Current verification:
+
+```text
+25 passed
 ```
 
 ---
 
-## 11. Example Simulation Scenario
+# Tech stack
 
-### Recruiter 30-Second Demo Scenario:
+### Backend
 
-1. **Normal Baseline ($100\text{ req/s}$)**:
-   - System nominal, latency $= 60\text{ ms}$, zero error rate.
-2. **Traffic Surge ($420\text{ req/s}$)**:
-   - Approaching Database capacity ($200\text{ req/s}$); throughput peaks and latency rises.
-3. **Database Saturation**:
-   - Injected `reduced_capacity` on Database; queue depth builds and warnings appear.
-4. **Queue Growth**:
-   - Latency spikes and upstream buffers fill.
-5. **Cascading API Outage**:
-   - Injected `service_down` on Database; upstream Orders and API Gateway turn degraded with $100\%$ failure rate. Incident diagnostics displays the causal propagation chain.
-6. **Automated Recovery**:
-   - Database recovered; system returns to healthy green state.
+- Python
+- FastAPI
+- Pydantic
+- SQLAlchemy
+- SQLite
+- WebSockets
+- pytest
+
+### Frontend
+
+- React
+- Vite
+- JavaScript
+- CSS
+
+### Core engineering concepts
+
+- REST API design
+- request validation
+- dependency graphs
+- deterministic simulation
+- load/queue modeling
+- failure propagation
+- distributed request tracing
+- event-driven updates
+- real-time telemetry
+- persistence
+- automated testing
 
 ---
 
-## 12. How to Run Locally
+# Project structure
 
-### Prerequisites
+```text
+MIRROR/
+├── backend/
+│   ├── main.py
+│   ├── models.py
+│   ├── db_models.py
+│   ├── database.py
+│   ├── simulator.py
+│   ├── events.py
+│   └── logger.py
+│
+├── frontend/
+│   ├── src/
+│   ├── package.json
+│   └── vercel.json
+│
+├── tests/
+│   └── test_backend.py
+│
+├── requirements.txt
+├── requirements-dev.txt
+├── render.yaml
+├── Procfile
+└── README.md
+```
+
+---
+
+# Run locally
+
+## Prerequisites
+
 - Python 3.10+
 - Node.js 18+
+- npm
 
-### 1. Backend Setup
+## Backend
+
 ```bash
-# Clone repository
+git clone https://github.com/siddharth1728/MIRROR.git
 cd MIRROR
 
-# Create and activate virtual environment
 python -m venv venv
-.\venv\Scripts\activate  # On Windows (or source venv/bin/activate on Unix)
+venv\Scripts\activate
+pip install -r requirements.txt
 
-# Install dependencies
-pip install fastapi uvicorn sqlalchemy pydantic pytest httpx
-
-# Start backend server
-python -m uvicorn main:app --app-dir backend --reload --port 8000
+uvicorn main:app --app-dir backend --reload --port 8000
 ```
-Backend runs at: `http://localhost:8000` (Swagger docs at `http://localhost:8000/docs`).
 
-### 2. Frontend Setup
+Backend: `http://localhost:8000`
+
+Swagger: `http://localhost:8000/docs`
+
+## Frontend
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-Frontend runs at: `http://localhost:5173`.
+
+Frontend: `http://localhost:5173`
 
 ---
 
-## 13. Engineering Decisions
+# Engineering decisions
 
 ### Why FastAPI?
-- **High Concurrency & Async Support**: Built-in support for asynchronous request handlers and WebSockets on top of Starlette and Uvicorn.
-- **Automatic OpenAPI Documentation**: Interactive Swagger (`/docs`) and ReDoc interfaces generated directly from Pydantic schemas.
-- **Type Safety & Developer Ergonomics**: Type annotations enforce schema contracts and catch issues at development time.
+Typed API contracts, automatic OpenAPI documentation, Pydantic validation, and clean async/WebSocket support without a large framework surface.
 
-### Why SQLite?
-- **Zero-Dependency Portability**: Allows any recruiter or developer to clone and run the full digital twin locally without configuring Docker or Postgres instances.
-- **Test Isolation**: In-memory SQLite with `StaticPool` enables test isolation with sub-second suite execution.
-- **Future Scale**: Clean SQLAlchemy ORM models allow switching to PostgreSQL by updating a single connection string.
+### Why deterministic simulation?
+A learning and demonstration system should be reproducible. Identical inputs should produce understandable outcomes instead of demo-only randomness.
 
 ### Why WebSockets?
-- **Push vs. Poll**: Replaces client-side HTTP polling with a persistent bi-directional connection, delivering sub-second telemetry updates with minimal overhead.
+Simulation state changes continuously. Streaming the state from the backend avoids turning the frontend into a polling loop.
 
-### Why Pydantic?
-- **Decoupled Architecture**: Strict separation between persistence models (SQLAlchemy) and data transfer contracts (Pydantic).
-- **Validation**: Enforces non-negative numerical bounds and validates graph topology consistency before simulation execution.
+### Why SQLite?
+The project remains easy to clone and run without a separate database server. SQLAlchemy keeps the persistence layer replaceable later.
 
-### Why Deterministic Simulation?
-- **Repeatable & Explainable**: Generates consistent, explainable results derived from queuing theory ($M/M/1$ load approximation) and dependency graphs, avoiding flaky or stochastic behavior during demos.
+### Why separate Pydantic and SQLAlchemy models?
+API contracts and persistence models solve different problems. Keeping them separate makes validation and database behavior easier to reason about.
 
-### Why Start Simple Before Scaling?
-- **Engineering Discipline**: Prioritizes clean core abstractions, solid test coverage, and a responsive user experience before introducing unnecessary distributed complexity.
+### Why keep the frontend simple?
+Because MIRROR is **backend-first**. The UI exists to make the backend observable, not to bury it under frontend complexity.
+
+---
+
+# What MIRROR demonstrates
+
+MIRROR is not trying to prove that a student can assemble as many technologies as possible.
+
+It demonstrates a more useful engineering skill:
+
+> **Model a system → define its behavior → expose it through APIs → persist its state → stream telemetry → test failure cases → make the behavior understandable through UI.**
+
+That is the core idea behind the project.
+
+---
+
+# Roadmap
+
+Possible future directions, deliberately kept outside the current scope:
+
+- PostgreSQL for multi-instance deployments
+- richer topology editing
+- additional queueing models
+- load-test and benchmark tooling
+- larger fault libraries
+- deeper distributed-system simulations
+
+---
+
+# Built by
+
+**G Siddharth Reddy** — engineering student exploring backend development, distributed systems, and software architecture through hands-on projects.
+
+> **Make difficult backend behavior visible enough that you can understand it.**
+
+---
+
+## Repository
+
+https://github.com/siddharth1728/MIRROR
+
+For a technical deep dive, start with `backend/simulator.py` and follow the flow into `main.py`, `events.py`, and `database.py`.
